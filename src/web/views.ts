@@ -429,6 +429,7 @@ export interface EventViewModel {
   /** The matters this record belongs to, so a reader can jump to the timeline. */
   matters?: (MatterRow & { stage: string })[];
   /** Model-derived readings of the document. Never the record itself. */
+  brief?: ReturnType<typeof import('../briefs.ts').readBrief>;
   interpretations?: InterpretationView[];
   account?: string | null;
   locationPrompt?: string;
@@ -529,6 +530,23 @@ export function renderEvent(model: EventViewModel): string {
     ${row.document_url && row.document_url !== row.url ? `<a href="${escapeHtml(row.document_url)}" rel="noopener noreferrer">Open document ↗</a>` : ''}
     ${notice?.remoteLink ? `<a href="${escapeHtml(notice.remoteLink)}" rel="noopener noreferrer">Join remotely ↗</a>` : ''}
   </div>
+  ${
+    model.brief
+      ? `<section class="agenda">
+    <h2>Meeting topics</h2>
+    <p class="count">AI-generated from an automatic transcript · ${escapeHtml(model.brief.model)}. Check the recording for context and official minutes for decisions.</p>
+    ${model.brief.topics
+      .map(
+        (item) => `<article>
+      <h3>${escapeHtml(item.topic)}</h3>
+      <p>${escapeHtml(item.summary)}</p>
+      <blockquote>“${escapeHtml(item.quote)}” <a href="${escapeHtml(item.url)}">Watch at ${formatTimestamp(item.seconds)}</a></blockquote>
+    </article>`,
+      )
+      .join('')}
+  </section>`
+      : ''
+  }
   ${agenda}
   ${matters}
   ${renderInterpretations(model.interpretations ?? [])}

@@ -1,3 +1,4 @@
+import { readBrief } from '../briefs.ts';
 import { renderMeetings } from './meetings.ts';
 import { readMeetings, type MeetingFilters } from '../read-models/meetings.ts';
 import { readerApi } from '../api/reader.ts';
@@ -376,6 +377,7 @@ export function createApp(db: Db, options: AppOptions = {}) {
         town: townOfRow(c, row.jurisdiction),
         notice,
         matters: mattersForEvent(db, row.id),
+        brief: row.event_type === 'meeting_transcript' ? readBrief(db, row.id, row.raw) : null,
         interpretations: interpretationsForEvent(db, row.id).map((item) => ({
           kind: item.kind,
           provider: item.provider,
