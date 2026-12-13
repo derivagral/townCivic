@@ -3,8 +3,9 @@
 **RSS for the jurisdiction — not an automated local newspaper.**
 
 A primary-source feed of what a town's government actually did this week. It
-records what was published, by whom, and when. It does not summarize, editorialize,
-or decide what is newsworthy.
+records what was published, by whom, and when. The feed stays factual.
+Transcript detail pages can also show [optional AI topic summaries](docs/transcripts.md#meeting-topics)
+with excerpts and links to the recording.
 
 Covering **Milton**, **Weymouth**, **Hull**, **Scituate**, **Braintree**,
 **Rockland** and **Waltham, Massachusetts**. One database, one schema, one row
@@ -294,7 +295,7 @@ PostTime         08/17/2026 02:55 pm
 Posting Authority  Susan M Galvin
 ```
 
-Every fact townCivic shows comes from a labelled field. No summarization, no
+Every fact in this extraction step comes from a labelled field. No summarization, no
 inference, nothing to hallucinate — and `PostTime` gives the Open Meeting Law
 48-hour clock to the minute.
 

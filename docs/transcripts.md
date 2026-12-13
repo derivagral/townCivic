@@ -278,3 +278,35 @@ visibly with the post ID and URL.
 References: [WordPress posts API](https://developer.wordpress.org/rest-api/reference/posts/),
 [pagination](https://developer.wordpress.org/rest-api/using-the-rest-api/pagination/),
 [GitHub manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+
+## Meeting topics
+
+Use a local copy of the meeting database. Take EVENT_ID from /event/EVENT_ID.
+Choose a low-cost Anthropic text model available to your API account.
+
+```sh
+npm run brief -- "$EVENT_ID" "$MODEL"
+# Only after reviewing the byte count and setting ANTHROPIC_API_KEY
+npm run brief -- "$EVENT_ID" "$MODEL" --generate
+npm run serve
+```
+
+Generation sends all numbered passages to Anthropic in one request, up to
+160,000 serialized UTF-8 bytes with a 2,400-token output cap. Bytes are not
+tokens. No retries or truncation. Failed calls may still cost money.
+An identical transcript, model and prompt version reuses the result. A new
+model replaces the previous brief on success. Verify claims against the video
+before sharing. Exact excerpt checks cannot establish that a claim follows.
+
+The web event page reads the current brief from SQLite. No public generation
+endpoint, scheduled calls or mobile changes. Treat the entire database as
+public. A local run changes only that database. Refresh builds from Actions
+cache, so a separately published snapshot can lose these rows on refresh.
+Before automatic rollout, persist reviewed briefs in the document store keyed
+by event, transcript hash, model and prompt version and import them during
+Refresh. Never publish a stale laptop database over the hosted snapshot.
+
+For personalized readings, use a separate account database with owner-only
+access and include user, preferences and source revision in cache keys.
+Keep provider credentials outside snapshots. Prefer delegated access where
+supported or a local client that calls the provider with the user's own key.

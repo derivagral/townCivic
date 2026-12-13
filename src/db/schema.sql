@@ -455,3 +455,13 @@ CREATE TABLE IF NOT EXISTS transcript_sync (
   state TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Public derived text only. Account data never belongs in the published snapshot.
+CREATE TABLE IF NOT EXISTS transcript_briefs (
+  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  source_hash TEXT NOT NULL,
+  prompt_version TEXT NOT NULL,
+  model TEXT NOT NULL,
+  topics TEXT NOT NULL,
+  generated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

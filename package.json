@@ -19,6 +19,7 @@
     "extract": "tsx src/cli.ts extract",
     "link": "tsx src/cli.ts link",
     "interpret": "tsx src/cli.ts interpret",
+    "brief": "tsx src/commands/brief.ts",
     "geocode": "tsx src/cli.ts geocode",
     "status": "tsx src/cli.ts status",
     "boundary": "tsx src/cli.ts boundary",
