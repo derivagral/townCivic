@@ -188,6 +188,7 @@ article.event p.summary { margin: 0 0 8px; font-size: 13.5px; color: var(--muted
   border-radius: 0 6px 6px 0; background: var(--accent-soft); color: var(--ink); font-size: 13px;
 }
 .search-evidence > span { display: block; color: var(--muted); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.matching-passage-link { display: block; width: fit-content; margin-top: 8px; padding: 6px 0; font-weight: 650; }
 .search-evidence mark { background: #f2d574; color: #27210e; padding: 0 1px; border-radius: 2px; }
 .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
 .meta .dot { color: var(--line); }
@@ -244,6 +245,8 @@ table.sources td.url { word-break: break-all; font-size: 12.5px; }
 .agenda h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 10px; }
 .agenda ol { margin: 0; padding-left: 22px; font-size: 14.5px; }
 .agenda li { margin-bottom: 6px; }
+.transcript-passage { scroll-margin-top: 16px; }
+.transcript-passage:target { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
 .detail .actions a {
   padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px;
   text-decoration: none; font-size: 14px; background: var(--bg);
