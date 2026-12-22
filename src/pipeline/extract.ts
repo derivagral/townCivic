@@ -198,7 +198,7 @@ export async function extractDocuments(db: Db, options: ExtractOptions = {}): Pr
 
       if (!looksLikePdf(bytes)) {
         // Not a PDF — usually the HTML view. Keep its text so search still works.
-        const text = stripHtml(Buffer.from(bytes).toString('utf8'));
+        const text = stripHtml(Buffer.from(bytes).toString('utf8').replaceAll('\0', ' '));
         phase = 'storage_error';
         await applyExtraction(db, candidate, profile, {
           url,
@@ -222,6 +222,13 @@ export async function extractDocuments(db: Db, options: ExtractOptions = {}): Pr
       }
 
       const extraction: PdfExtraction = await extractPdf(bytes);
+      extraction.text = extraction.text.replaceAll('\0', ' ');
+      extraction.fields = Object.fromEntries(
+        Object.entries(extraction.fields).map(([key, value]) => [
+          key.replaceAll('\0', ' '),
+          value.replaceAll('\0', ' '),
+        ]),
+      );
       const notice = parseMeetingNotice(extraction, profile);
       const extractedText = [Object.values(extraction.fields).join('\n'), extraction.text]
         .filter(Boolean)

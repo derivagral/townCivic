@@ -15,7 +15,8 @@ export function stripHtml(input: string | null | undefined): string {
 export function truncate(input: string, max = 320): string {
   const text = clean(input);
   if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
+  const prefix = text.slice(0, Math.max(0, max - 1)).trimEnd();
+  return prefix.replace(/[\uD800-\uDBFF]$/, '') + '…';
 }
 
 /**
