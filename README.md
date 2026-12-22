@@ -651,7 +651,7 @@ deployment shapes, a systemd unit, and what to watch.
 
 The short version: `.github/workflows/refresh.yml` runs ingest, extraction,
 linking and geocoding twice a day, restores the previous database from the
-Actions cache, and publishes it for deployment. Interpretation is deliberately
+published R2 snapshot, and publishes it for deployment. Interpretation is deliberately
 manual: run it locally, or dispatch `.github/workflows/interpret.yml`, which
 publishes its updated snapshot and triggers the same Fly deploy path.
 
@@ -783,7 +783,17 @@ and the town's own file.
 
 ### Migrations, and clearing one town
 
-The database is a cache. The document store is the authority, `events` is
+Hosted Refresh, Interpret and Deploy share one database history. Before the first
+versioned publication, readers use the legacy database and its required digest.
+After that, `db/current.json` identifies the current and previous slots and
+their SHA-256 checksums. Three rotating objects in `db/snapshots/` keep an
+interrupted upload from overwriting either version. Serialize all pushes.
+For rollback, pause writers, verify the previous slot against its digest,
+download it to an isolated TOWNCIVIC_DB and publish with the current CLI.
+Never run an old publisher against this bucket after cutover. A new bucket
+needs an explicit initial snapshot before hosted Refresh can run.
+
+Keep a backup before clearing records or paid model readings. The document store is the authority, `events` is
 derivable from documents by re-fetching, and everything below `events` is
 derivable from `events` with no network at all. So the recovery for anything is
 to drop a layer and re-run the stage that fills it — which is what `clear` does:

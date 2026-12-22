@@ -30,7 +30,7 @@ describe('snapshot', () => {
   it('publishes the database and installs it back byte for byte', async () => {
     writeDb('SQLite format 3 pretend');
     const pushed = await pushSnapshot(store);
-    expect(pushed).toMatchObject({ action: 'push', key: SNAPSHOT_KEY, unchanged: false });
+    expect(pushed).toMatchObject({ action: 'push', key: 'db/snapshots/0.db', unchanged: false });
 
     fs.rmSync(config.dbPath);
     const pulled = await pullSnapshot(store);
@@ -40,8 +40,6 @@ describe('snapshot', () => {
   });
 
   it('does not re-upload bytes the store already holds', async () => {
-    // Not content-addressed — the key is fixed so the deploy can name it — so
-    // the digest beside it is the only thing that can say nothing moved.
     writeDb('unchanged');
     await pushSnapshot(store);
     expect((await pushSnapshot(store)).unchanged).toBe(true);
@@ -54,9 +52,14 @@ describe('snapshot', () => {
     // A truncated transfer, which is what the digest is for. `overwrite` here
     // for the same reason the real push needs it: without it the store declines
     // to replace a key it already holds, and the corruption never lands.
-    await store.put(SNAPSHOT_KEY, new TextEncoder().encode('the real datab'), 'application/vnd.sqlite3', {
-      overwrite: true,
-    });
+    await store.put(
+      'db/snapshots/0.db',
+      new TextEncoder().encode('the real datab'),
+      'application/vnd.sqlite3',
+      {
+        overwrite: true,
+      },
+    );
 
     await expect(pullSnapshot(store)).rejects.toThrow(/corrupt/i);
     // And it did not install the bad copy over the good one.
@@ -81,11 +84,32 @@ describe('snapshot', () => {
     await expect(pullSnapshot(store)).rejects.toThrow(/snapshot/i);
   });
 
-  it('writes a digest beside the database', async () => {
-    writeDb('some database');
-    const pushed = await pushSnapshot(store);
-    const digest = await store.get(SNAPSHOT_DIGEST_KEY);
-    expect(new TextDecoder().decode(digest!).trim()).toBe(pushed.sha256);
+  it('upgrades a checksummed legacy snapshot and preserves the published version on interrupted promotion', async () => {
+    const body = new TextEncoder().encode('legacy');
+    await store.put(SNAPSHOT_KEY, body, 'application/vnd.sqlite3');
+    await expect(pullSnapshot(store)).rejects.toThrow(/corrupt/);
+    const { createHash } = await import('node:crypto');
+    await store.put(
+      SNAPSHOT_DIGEST_KEY,
+      new TextEncoder().encode(createHash('sha256').update(body).digest('hex')),
+      'text/plain',
+    );
+    await pullSnapshot(store);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('legacy');
+    for (const text of ['one', 'two', 'three', 'four']) {
+      writeDb(text);
+      await pushSnapshot(store);
+    }
+    writeDb('five');
+    const put = store.put.bind(store);
+    store.put = async (...args) => {
+      if (args[0] === 'db/current.json') throw new Error('interrupted');
+      return put(...args);
+    };
+    await expect(pushSnapshot(store)).rejects.toThrow('interrupted');
+    await pullSnapshot(store);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('four');
+    expect(new TextDecoder().decode((await store.get('db/snapshots/2.db'))!)).toBe('three');
   });
 });
 
@@ -208,8 +232,12 @@ describe('the deployment files', () => {
     expect(deploy).toMatch(/workflows: \['Refresh', 'Interpret'\]/);
   });
 
-  it('caches the derived database rather than copying the R2 archive through Actions', () => {
+  it('restores hosted state before imports and restricts Actions cache to local runs', () => {
     const refresh = read('.github', 'workflows', 'refresh.yml');
+    expect(refresh).toContain('npm run --silent snapshot -- --pull');
+    expect(refresh.indexOf('snapshot -- --pull')).toBeLessThan(refresh.indexOf('npm run transcripts:import'));
+    expect(refresh).toContain("if: vars.S3_BUCKET == ''\n        uses: actions/cache/restore");
+    expect(refresh).toContain("if: success() && vars.S3_BUCKET == ''\n        uses: actions/cache/save");
     expect(refresh).toMatch(/path: data\/towncivic\.db/g);
     expect(refresh).not.toMatch(/^\s+path: data$/m);
   });

@@ -125,8 +125,7 @@ retrieval are reported as `unavailableIds`. Existing stored records are retained
 Public API reads cannot distinguish those reasons. Use `--backfill` periodically
 for full reconciliation, especially after a publisher imports backdated content.
 
-Checkpoints persist as part of the database, including its existing Actions cache
-and snapshot. Losing the database causes discovery to start over; raw archived
+Checkpoints persist as part of the database, in the published R2 snapshot. Losing the database causes discovery to start over; raw archived
 responses remain in the configured document store. `clear --scope records` resets
 the transcript checkpoint with that town's records. The new checkpoint table is
 created automatically on database open; no manual migration is required.
@@ -191,7 +190,7 @@ Missing or malformed uploads fail the job before publication, keeping completed
 pages available for retry. Other town records are retained, and nothing is deleted
 because a transcript disappears from the publisher or a later upload.
 
-Receipts live with the events in the Actions database cache. If that cache is lost,
+Receipts live with the events in the published database. On an explicit rebuild,
 the cumulative manifest replays the uploaded transcript history from R2 without
 asking MATV again. `clear --scope records` resets import receipts with the records.
 The local fetch queue and completed watermark stay local; importing files does not
@@ -237,18 +236,21 @@ GitHub-hosted access was verified on November 16, 2026: inventory discovery
 found 700 posts and two full content batches ingested 40 transcripts with HTTP 200.
 [Live check](https://github.com/derivagral/townCivic/actions/runs/43880255243).
 The source is now enabled in the shared Refresh, scheduled at 07:10 and 19:10 UTC.
-It ingests up to five batches (100 posts) per run, resumes its cached checkpoint,
+It ingests up to five batches (100 posts) per run, resumes its published checkpoint,
 and then checks new/modified posts automatically. Refresh publishes the database
 and the existing Deploy workflow ships it. No manual local upload is required.
 The development environment still received a SiteGround challenge on the same day;
 a successful check establishes access from that runner, not every network forever.
-Future challenges fail visibly and prevent publication of that run.
+A SiteGround HTTP 202 challenge with existing MATV records produces a status
+warning. Refresh can publish local imports and other towns while the next poll
+retries MATV. The failed request remains visible. Empty history, invalid content
+and other fetch errors still block publication.
 
 ### GitHub Actions configuration
 
 No database password, WordPress login, Supabase service-role key, or YouTube key
 is needed for transcripts. They are stored in the pipeline's SQLite database,
-which is cached by Actions and published to the existing object store.
+which Refresh restores from the last successful publication in R2.
 
 | Kind     | Name                   | Value                                       |
 | -------- | ---------------------- | ------------------------------------------- |

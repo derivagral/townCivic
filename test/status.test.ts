@@ -165,3 +165,19 @@ describe('status', () => {
     });
   });
 });
+
+it('warns only for an explicit MATV challenge with retained records', () => {
+  const name = 'milton-ma:transcripts:matv';
+  source(name, {
+    lastStatus: 202,
+    lastError: 'WordPress request failed: HTTP 202 — SiteGround challenge',
+    lastFetchAt: NOW.toISOString(),
+  });
+  expect(status(db, 'milton-ma', NOW).ok).toBe(false);
+  event(name, NOW.toISOString());
+  const report = status(db, 'milton-ma', NOW);
+  expect(report.ok).toBe(true);
+  expect(report.warnings.join(' ')).toContain('SiteGround');
+  db.prepare("UPDATE sources SET last_error='bad JSON' WHERE id=?").run(name);
+  expect(status(db, 'milton-ma', NOW).ok).toBe(false);
+});

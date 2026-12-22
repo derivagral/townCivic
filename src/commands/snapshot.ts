@@ -5,27 +5,22 @@ import { config } from '../config.ts';
 import { createDocuments } from '../documents/index.ts';
 import type { DocumentStore } from '../documents/store.ts';
 
-/**
- * `snapshot` — move the built database between the pipeline and the web tier.
- *
- * These are two different machines now. The pipeline runs in GitHub Actions and
- * produces `towncivic.db`; the web tier runs somewhere else entirely and only
- * ever reads it. Something has to carry the file across, and the obvious
- * candidates are both wrong: an Actions artifact expires and needs a GitHub
- * token to fetch, and committing a binary that changes twice a day is exactly
- * what `refresh.yml` has always refused to do.
- *
- * So it goes in the object store that already exists, at a stable key. Push
- * after a refresh, pull at deploy time, and neither side needs to know anything
- * about the other beyond a bucket.
- *
- * The database is genuinely a cache — the archive is the authority and the
- * pipeline rebuilds this from it — so a single overwritten key is the right
- * shape. There is no history to keep here, and the checksum beside it exists to
- * catch a truncated transfer rather than to identify a version.
- */
+import { z } from 'zod';
 
-/** One well-known key, overwritten each run. */
+// Writers serialize through database-publish. Rotate three slots so a failed
+// upload cannot overwrite either of the two most recent published versions.
+// Readers resolve one manifest and verify the exact generation they read.
+const pointerKey = 'db/current.json';
+const entry = z.object({ slot: z.number().int().min(0).max(2), sha256: z.string().regex(/^[0-9a-f]{64}$/) });
+const manifest = z.object({ current: entry, previous: entry.nullable() });
+const slotKey = (slot: number) => `db/snapshots/${slot}.db`;
+
+async function readPointer(store: DocumentStore) {
+  const bytes = await store.get(pointerKey);
+  return bytes ? manifest.parse(JSON.parse(new TextDecoder().decode(bytes))) : null;
+}
+
+// Bootstrap from the existing deployment until the first versioned push.
 export const SNAPSHOT_KEY = 'db/towncivic.db';
 export const SNAPSHOT_DIGEST_KEY = 'db/towncivic.db.sha256';
 
@@ -51,24 +46,17 @@ export async function pushSnapshot(store: DocumentStore = createDocuments()): Pr
   const body = new Uint8Array(fs.readFileSync(file));
   const sha256 = digest(body);
 
-  // Not content-addressed, unlike everything else in the store: the whole point
-  // is a key the deploy can name without being told. So `put` cannot skip on
-  // identity, and the digest beside it is what says whether anything moved.
-  const previous = await store.get(SNAPSHOT_DIGEST_KEY);
-  const unchanged = previous ? new TextDecoder().decode(previous).trim() === sha256 : false;
-
+  const prior = (await readPointer(store))?.current;
+  const unchanged = prior?.sha256 === sha256;
+  const slot = unchanged ? prior.slot : ((prior?.slot ?? -1) + 1) % 3;
+  const key = slotKey(slot);
   if (!unchanged) {
-    // `overwrite` is not optional here. Both stores skip a write to a key they
-    // already hold — correct everywhere else, because every other key is the
-    // hash of its own content — and without this the published database would
-    // freeze at whatever was uploaded first while every run cheerfully reported
-    // success.
     const replace = { overwrite: true };
-    await store.put(SNAPSHOT_KEY, body, 'application/vnd.sqlite3', replace);
-    await store.put(SNAPSHOT_DIGEST_KEY, new TextEncoder().encode(`${sha256}\n`), 'text/plain', replace);
+    await store.put(key, body, 'application/vnd.sqlite3', replace);
+    const next = { current: { slot, sha256 }, previous: prior ?? null };
+    await store.put(pointerKey, new TextEncoder().encode(JSON.stringify(next)), 'application/json', replace);
   }
-
-  return { action: 'push', key: SNAPSHOT_KEY, bytes: body.byteLength, sha256, unchanged, store: store.kind };
+  return { action: 'push', key, bytes: body.byteLength, sha256, unchanged, store: store.kind };
 }
 
 /**
@@ -79,21 +67,21 @@ export async function pushSnapshot(store: DocumentStore = createDocuments()): Pr
  * database where the server expects a whole one.
  */
 export async function pullSnapshot(store: DocumentStore = createDocuments()): Promise<SnapshotReport> {
-  const body = await store.get(SNAPSHOT_KEY);
+  const current = (await readPointer(store))?.current;
+  const key = current ? slotKey(current.slot) : SNAPSHOT_KEY;
+  const body = await store.get(key);
   if (!body) {
     throw new Error(
-      `No snapshot at ${SNAPSHOT_KEY} in the ${store.kind} store. Run \`snapshot\` after a pipeline run to publish one.`,
+      `No snapshot at ${key} in the ${store.kind} store. Run \`snapshot\` after a pipeline run to publish one.`,
     );
   }
 
   const sha256 = digest(body);
-  const expected = await store.get(SNAPSHOT_DIGEST_KEY);
-  if (expected) {
-    const want = new TextDecoder().decode(expected).trim();
-    if (want !== sha256) {
-      throw new Error(`Snapshot is corrupt: expected sha256 ${want}, got ${sha256}. Refusing to install it.`);
-    }
-  }
+  const want =
+    current?.sha256 ??
+    new TextDecoder().decode((await store.get(SNAPSHOT_DIGEST_KEY)) ?? new Uint8Array()).trim();
+  if (want !== sha256)
+    throw new Error(`Snapshot is corrupt: expected sha256 ${want}, got ${sha256}. Refusing to install it.`);
 
   const file = config.dbPath;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -110,7 +98,7 @@ export async function pullSnapshot(store: DocumentStore = createDocuments()): Pr
 
   return {
     action: 'pull',
-    key: SNAPSHOT_KEY,
+    key,
     bytes: body.byteLength,
     sha256,
     unchanged: false,
