@@ -25,7 +25,7 @@ import { config } from '../config.ts';
  * finds most of them already done, and lands in the same place as a fresh one.
  */
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Columns introduced after the first release. Additive, so an upgrade is free. */
 const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
@@ -113,6 +113,31 @@ const MIGRATIONS: Migration[] = [
           JOIN matters m ON m.id = p.matter_id
          WHERE m.kind = 'address'
       `);
+    },
+  },
+  {
+    version: 5,
+    name: 'restore extracted text past embedded NULs on Node 22',
+    up(db) {
+      // A TEXT read on Node 22 can stop at the first NUL. Preserve the entire
+      // value through a BLOB read and let the existing UPDATE trigger refresh FTS.
+      const decode = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const column of ['doc_text', 'summary']) {
+          const rows = db
+            .prepare(
+              `SELECT id,CAST(${column} AS BLOB) AS bytes FROM events WHERE instr(${column},char(0))>0`,
+            )
+            .all() as { id: string; bytes: Uint8Array }[];
+          const update = db.prepare(`UPDATE events SET ${column}=? WHERE id=?`);
+          for (const row of rows) update.run(decode.decode(row.bytes).replaceAll('\0', ' '), row.id);
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
   },
 ];
