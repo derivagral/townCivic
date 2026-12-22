@@ -81,8 +81,20 @@ jobs:
       # conditional GETs cost the town nothing for pages that have not changed,
       # and `extract` only opens documents it has not already read.
       - name: Restore the published database
+        id: published
         if: vars.S3_BUCKET != ''
-        run: npm run --silent snapshot -- --pull
+        run: |
+          npm run --silent snapshot -- --pull --json > "$RUNNER_TEMP/published.json"
+          base=$(jq -er '.sha256' "$RUNNER_TEMP/published.json")
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      # Only Refresh can resume unpublished work. A newer publication
+      # (including Interpret) changes the digest and invalidates the checkpoint.
+      - name: Resume matching Refresh work
+        if: vars.S3_BUCKET != ''
+        env:
+          BASE_SHA: ${{ steps.published.outputs.base }}
+        run: node --import tsx src/commands/refresh-progress.ts resume "$BASE_SHA"
 
       - name: Restore the previous local database
         if: vars.S3_BUCKET == ''
@@ -101,6 +113,7 @@ jobs:
       # Receipts are cached with the events. If the cache is lost, replaying the
       # cumulative manifest reconstructs transcripts without re-fetching MATV.
       - name: Import uploaded transcripts
+        id: imports
         run: npm run transcripts:import -- --jurisdiction all
 
       # Every registered town, in one pass. A town whose sources are all
@@ -132,6 +145,14 @@ jobs:
       - name: Status
         if: always()
         run: npm run status -- --jurisdiction all
+
+      # Preserve incremental work after a failed source/status check. Never
+      # save a database when restore, resume or transcript import failed.
+      - name: Checkpoint unpublished Refresh work
+        if: failure() && !cancelled() && vars.S3_BUCKET != '' && steps.imports.outcome == 'success'
+        env:
+          BASE_SHA: ${{ steps.published.outputs.base }}
+        run: node --import tsx src/commands/refresh-progress.ts save "$BASE_SHA"
 
       - name: Save the local database
         if: success() && vars.S3_BUCKET == ''

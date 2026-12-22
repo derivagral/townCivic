@@ -1,10 +1,19 @@
+import { createHash } from 'node:crypto';
+import { createS3Documents } from '../src/documents/s3.ts';
 import { describe, expect, it, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ROOT, config } from '../src/config.ts';
 import { createLocalDocuments } from '../src/documents/local.ts';
-import { SNAPSHOT_DIGEST_KEY, SNAPSHOT_KEY, pullSnapshot, pushSnapshot } from '../src/commands/snapshot.ts';
+import {
+  checkpointRefresh,
+  resumeRefresh,
+  SNAPSHOT_DIGEST_KEY,
+  SNAPSHOT_KEY,
+  pullSnapshot,
+  pushSnapshot,
+} from '../src/commands/snapshot.ts';
 
 /**
  * Moving the built database between the pipeline and the web tier.
@@ -88,7 +97,6 @@ describe('snapshot', () => {
     const body = new TextEncoder().encode('legacy');
     await store.put(SNAPSHOT_KEY, body, 'application/vnd.sqlite3');
     await expect(pullSnapshot(store)).rejects.toThrow(/corrupt/);
-    const { createHash } = await import('node:crypto');
     await store.put(
       SNAPSHOT_DIGEST_KEY,
       new TextEncoder().encode(createHash('sha256').update(body).digest('hex')),
@@ -234,11 +242,96 @@ describe('the deployment files', () => {
 
   it('restores hosted state before imports and restricts Actions cache to local runs', () => {
     const refresh = read('.github', 'workflows', 'refresh.yml');
-    expect(refresh).toContain('npm run --silent snapshot -- --pull');
+    expect(refresh).toContain('npm run --silent snapshot -- --pull --json');
+    expect(refresh).toContain('steps.published.outputs.base');
+    expect(refresh).toContain('refresh-progress.ts resume');
+    expect(refresh.indexOf('refresh-progress.ts resume')).toBeLessThan(
+      refresh.indexOf('npm run transcripts:import'),
+    );
+    expect(refresh).toContain(
+      "if: failure() && !cancelled() && vars.S3_BUCKET != '' && steps.imports.outcome == 'success'",
+    );
+    expect(refresh.indexOf('refresh-progress.ts save')).toBeGreaterThan(refresh.indexOf('npm run status'));
+    for (const file of ['deploy.yml', 'interpret.yml'])
+      expect(read('.github', 'workflows', file)).not.toContain('refresh-progress.ts');
     expect(refresh.indexOf('snapshot -- --pull')).toBeLessThan(refresh.indexOf('npm run transcripts:import'));
     expect(refresh).toContain("if: vars.S3_BUCKET == ''\n        uses: actions/cache/restore");
     expect(refresh).toContain("if: success() && vars.S3_BUCKET == ''\n        uses: actions/cache/save");
     expect(refresh).toMatch(/path: data\/towncivic\.db/g);
     expect(refresh).not.toMatch(/^\s+path: data$/m);
+  });
+});
+
+describe('publication continuity', () => {
+  it.each([503, 403, 0])(
+    'fails closed on a manifest read error (%i) before reading legacy data or writing slots',
+    async (code) => {
+      const requests: string[] = [];
+      const s3 = createS3Documents({
+        bucket: 'test',
+        endpoint: 'https://fake.invalid',
+        accessKeyId: 'fake',
+        secretAccessKey: 'fake',
+        fetchImpl: async (url, init) => {
+          const path = new URL(String(url)).pathname;
+          requests.push(init?.method + ' ' + path);
+          if (!code) throw new Error('timeout');
+          return new Response(null, { status: code });
+        },
+      });
+      writeDb('local work');
+      await expect(pullSnapshot(s3)).rejects.toThrow(/current.json/);
+      await expect(pushSnapshot(s3)).rejects.toThrow(/current.json/);
+      expect(requests).toEqual(['GET /test/db/current.json', 'GET /test/db/current.json']);
+      expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('local work');
+    },
+  );
+  it('accepts an S3 404 as a missing manifest for legacy bootstrap', async () => {
+    const body = 'legacy snapshot';
+    const s3 = createS3Documents({
+      bucket: 'test',
+      endpoint: 'https://fake.invalid',
+      accessKeyId: 'fake',
+      secretAccessKey: 'fake',
+      fetchImpl: async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path.endsWith('current.json')) return new Response(null, { status: 404 });
+        return new Response(
+          path.endsWith('.sha256') ? createHash('sha256').update(body).digest('hex') : body,
+        );
+      },
+    });
+    await pullSnapshot(s3);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe(body);
+  });
+  it('resumes only unpublished work belonging to the verified base and respects Interpret', async () => {
+    writeDb('published');
+    const base = await pushSnapshot(store);
+    writeDb('partial');
+    await checkpointRefresh(base.sha256, store);
+    await pullSnapshot(store);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('published');
+    expect(await resumeRefresh(base.sha256, store)).toBe(true);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('partial');
+    writeDb('more progress');
+    await checkpointRefresh(base.sha256, store);
+    await pullSnapshot(store);
+    await resumeRefresh(base.sha256, store);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('more progress');
+    writeDb('paid interpretation');
+    await pushSnapshot(store);
+    const updated = await pullSnapshot(store);
+    expect(await resumeRefresh(updated.sha256, store)).toBe(false);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('paid interpretation');
+  });
+  it('leaves published data installed when checkpoint bytes are corrupt', async () => {
+    writeDb('published');
+    const base = await pushSnapshot(store);
+    writeDb('partial');
+    await checkpointRefresh(base.sha256, store);
+    await pullSnapshot(store);
+    await store.put('db/refresh/0.db', new Uint8Array(), null, { overwrite: true });
+    await expect(resumeRefresh(base.sha256, store)).rejects.toThrow(/corrupt/);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('published');
   });
 });

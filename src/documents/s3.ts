@@ -169,9 +169,16 @@ export function createS3Documents(options: S3DocumentOptions = {}): DocumentStor
       return response?.ok ?? false;
     },
 
-    async get(key) {
+    async get(key, options) {
       const response = await send('GET', key);
-      if (!response?.ok) return null;
+      if (!response?.ok) {
+        if (options?.strict && response?.status !== 404) {
+          throw new DocumentStoreUnavailableError(
+            `could not read ${key}: ${response ? 'HTTP ' + response.status : 'unreachable'}`,
+          );
+        }
+        return null;
+      }
       return new Uint8Array(await response.arrayBuffer());
     },
 

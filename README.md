@@ -788,6 +788,17 @@ versioned publication, readers use the legacy database and its required digest.
 After that, `db/current.json` identifies the current and previous slots and
 their SHA-256 checksums. Three rotating objects in `db/snapshots/` keep an
 interrupted upload from overwriting either version. Serialize all pushes.
+Only a missing manifest (HTTP 404 on S3) permits legacy bootstrap. A timeout,
+access error or server failure stops both reads and writes.
+
+After a successful import, failed hosted runs save unpublished work in two
+alternating slots under `db/refresh/`. Only Refresh reads this checkpoint,
+after verifying the published database. It resumes when the base SHA-256
+matches and the checkpoint passes its own checksum. A new published digest
+invalidates the checkpoint. If checkpoint verification fails, pause Refresh,
+inspect the error and remove only `db/refresh/progress.json` to discard
+unpublished work and restart from the published database.
+
 For rollback, pause writers, verify the previous slot against its digest,
 download it to an isolated TOWNCIVIC_DB and publish with the current CLI.
 Never run an old publisher against this bucket after cutover. A new bucket
