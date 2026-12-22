@@ -278,3 +278,39 @@ visibly with the post ID and URL.
 References: [WordPress posts API](https://developer.wordpress.org/rest-api/reference/posts/),
 [pagination](https://developer.wordpress.org/rest-api/using-the-rest-api/pagination/),
 [GitHub manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+
+## Meeting topics
+
+With no provider, transcript pages show timestamped excerpts selected by
+keyword when matches exist. Run `npm run brief -- "$EVENT_ID"` to inspect
+them locally. No key, network request or stored summary is needed. These
+passages may miss topics or include incidental mentions. A valid generated
+summary takes precedence on the web page.
+
+For optional AI generation use a local copy of the meeting database. Take EVENT_ID from /event/EVENT_ID.
+Choose a low-cost Anthropic text model available to your API account.
+
+```sh
+npm run brief -- "$EVENT_ID" "$MODEL"
+# Only after reviewing the byte count and setting ANTHROPIC_API_KEY
+npm run brief -- "$EVENT_ID" "$MODEL" --generate
+npm run serve
+```
+
+Generation sends all numbered passages to Anthropic in one request, up to
+160,000 serialized UTF-8 bytes with a 2,400-token output cap. Bytes are not
+tokens. No retries or truncation. Failed calls may still cost money.
+An identical transcript, model and prompt version reuses the result. A new
+model replaces the previous brief on success. Verify claims against the video
+before sharing. Exact excerpt checks cannot establish that a claim follows.
+
+The web event page reads the current brief from SQLite. No public generation
+endpoint, scheduled calls or mobile changes. Treat the entire database as
+public. A local run changes only that database. Generate
+shared summaries through a serialized publisher after the database continuity
+fix. Never publish a laptop snapshot over the hosted database.
+
+For personalized readings, use a separate account database with owner-only
+access and include user, preferences and source revision in cache keys.
+Keep provider credentials outside snapshots. Prefer delegated access where
+supported or a local client that calls the provider with the user's own key.

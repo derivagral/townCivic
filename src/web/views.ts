@@ -1,3 +1,4 @@
+import { transcriptExcerpts } from '../transcript-excerpts.ts';
 import type { Identity, AccountCapabilities } from '../accounts/store.ts';
 import type { ReaderLocation } from '../accounts/location.ts';
 import { formatTimestamp, transcriptFromRaw, transcriptVideoUrl } from '../transcripts.ts';
@@ -429,6 +430,7 @@ export interface EventViewModel {
   /** The matters this record belongs to, so a reader can jump to the timeline. */
   matters?: (MatterRow & { stage: string })[];
   /** Model-derived readings of the document. Never the record itself. */
+  brief?: ReturnType<typeof import('../briefs.ts').readBrief>;
   interpretations?: InterpretationView[];
   account?: string | null;
   locationPrompt?: string;
@@ -475,6 +477,7 @@ export function renderEvent(model: EventViewModel): string {
 
   // Show publisher transcript passages when available; otherwise show the
   // agenda extracted from the notice PDF.
+  const excerpts = transcript && !model.brief ? transcriptExcerpts(transcript) : [];
   const transcriptView = transcript
     ? `<section class="agenda"><h2>Transcript</h2>
          <p class="count">Automatic transcript published by Milton Access TV. Speaker numbers are source labels; identities and attendance have not been verified.</p>
@@ -529,6 +532,34 @@ export function renderEvent(model: EventViewModel): string {
     ${row.document_url && row.document_url !== row.url ? `<a href="${escapeHtml(row.document_url)}" rel="noopener noreferrer">Open document ↗</a>` : ''}
     ${notice?.remoteLink ? `<a href="${escapeHtml(notice.remoteLink)}" rel="noopener noreferrer">Join remotely ↗</a>` : ''}
   </div>
+  ${
+    model.brief
+      ? `<section class="agenda">
+    <h2>Meeting topics</h2>
+    <p class="count">AI-generated from an automatic transcript · ${escapeHtml(model.brief.model)}. Check the recording for context and official minutes for decisions.</p>
+    ${model.brief.topics
+      .map(
+        (item) => `<article>
+      <h3>${escapeHtml(item.topic)}</h3>
+      <p>${escapeHtml(item.summary)}</p>
+      <blockquote>“${escapeHtml(item.quote)}” <a href="${escapeHtml(item.url)}">Watch at ${formatTimestamp(item.seconds)}</a></blockquote>
+    </article>`,
+      )
+      .join('')}
+  </section>`
+      : excerpts.length
+        ? `<section class="agenda"><h2>Transcript excerpts</h2>
+      <p class="count">Selected by keyword from the automatic transcript. Follow the timestamps for context.</p>
+      ${excerpts
+        .map(
+          (
+            item,
+          ) => `<article><h3>${escapeHtml(item.topic)} · <a href="${escapeHtml(item.url)}">${formatTimestamp(item.seconds)}</a></h3>
+      <p>${escapeHtml(item.quote)}</p></article>`,
+        )
+        .join('')}</section>`
+        : ''
+  }
   ${agenda}
   ${matters}
   ${renderInterpretations(model.interpretations ?? [])}
