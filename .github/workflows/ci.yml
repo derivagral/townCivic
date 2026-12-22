@@ -167,3 +167,29 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f test/sql/reader-location.sql
+
+  civic-import:
+    name: PostgreSQL civic migration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci --prefix postgres
+      - run: npm test --prefix postgres
+        env:
+          TOWNCIVIC_TEST_URL: postgresql://postgres:postgres@localhost:5432/postgres

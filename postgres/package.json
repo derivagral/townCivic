@@ -1,0 +1,12 @@
+{
+  "name": "towncivic-postgres-migration",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "import": "node import.mjs",
+    "test": "node --test integration.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
