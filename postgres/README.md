@@ -33,6 +33,7 @@ Supabase continues to own hosted reader data. R2 keeps the document archive.
 Timestamps without offsets are interpreted as UTC. Embedded NULs in extracted
 document text become spaces for search. The original bytes are retained in
 civic.legacy_document_text. Other invalid input aborts the transaction.
+Invalid UTF-8, NULs outside doc_text, invalid JSONB Unicode and missing transcript segments stop the import with source row and column context.
 
 ## Inspect timestamped matches
 
@@ -45,6 +46,8 @@ ORDER BY e.occurred_at DESC, e.id, p.segment LIMIT 20;
 ```
 
 ## Cutover gates
+
+- Adapt the reader to parsed JSONB objects. Passing pg results through the existing JSON.parse in transcriptFromRaw silently hides transcripts and briefs. Test both on a migrated event before switching readers.
 
 - Port the web and mobile read models, including search snippets, multi-passage
   matches, prefix queries and non-transcript records. Compare IDs and results.

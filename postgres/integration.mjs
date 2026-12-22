@@ -22,7 +22,10 @@ test('transactional import into a disposable PostgreSQL database', async () => {
    INSERT INTO events(id,jurisdiction,source_id,level,agency,channel,event_type,priority,title,url,first_seen_at,last_seen_at,content_hash,doc_text)
    VALUES ('e','milton-ma','s','town','Board','meetings','meeting_transcript','high','Test','https://example.org','2026-10-01','2026-10-01','h','left'||char(0)||'right');
    INSERT INTO transcript_briefs(event_id,source_hash,prompt_version,model,topics) VALUES ('e','h','1','test','[]');`);
-    await assert.rejects(importCivic(file, client, true), /null value/);
+    await assert.rejects(
+      importCivic(file, client, true),
+      /Missing transcript segments in events.raw at row e/,
+    );
     db.prepare('UPDATE events SET raw=?').run(
       JSON.stringify({
         transcript: {
@@ -30,11 +33,30 @@ test('transactional import into a disposable PostgreSQL database', async () => {
         },
       }),
     );
+    db.prepare('UPDATE events SET summary=?').run('Oak\0 Street variance');
+    await assert.rejects(importCivic(file, client, true), /events\.summary at row e/);
+    db.exec('UPDATE events SET summary=NULL');
+    db.prepare(
+      "INSERT INTO attachments(id,event_id,url,bytes,fields,extracted_at) VALUES ('a1','e','https://example.org',1,?,'2026-10-01')",
+    ).run(JSON.stringify({ agenda: ['hearing\0 on zoning'] }));
+    await assert.rejects(importCivic(file, client, true), /attachments\.fields at row a1/);
+    db.exec('DELETE FROM attachments');
+    db.prepare(
+      "INSERT INTO interpretations(id,event_id,kind,provider,prompt_version,doc_hash,text,data,created_at) VALUES ('r1','e','votes','rules','v1','h','text',?,'2026-10-01')",
+    ).run(JSON.stringify({ sentence: 'Approved \ud83d…' }));
+    await assert.rejects(importCivic(file, client, true), /interpretations\.data at row r1/);
+    db.prepare('UPDATE interpretations SET data=?').run(
+      JSON.stringify({ sentence: 'Approved 👍', literal: '\\u0000' }),
+    );
     const preview = await importCivic(file, client);
     assert.equal(preview.counts.transcript_passages, 1);
     assert.equal(preview.counts.transcript_briefs, 1);
     assert.equal((await client.query("SELECT to_regnamespace('civic') AS n")).rows[0].n, null);
     await importCivic(file, client, true);
+    const {
+      rows: [event],
+    } = await client.query('SELECT raw FROM civic.events');
+    assert.equal(event.raw.transcript.segments[0].text, 'Budget hearing');
     const result = await client.query(
       `SELECT doc_text,original,start_seconds FROM civic.events e JOIN civic.legacy_document_text l ON l.event_id=e.id JOIN civic.transcript_passages p ON p.event_id=e.id WHERE to_tsvector('simple',passage) @@ plainto_tsquery('simple','budget')`,
     );

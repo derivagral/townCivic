@@ -20,12 +20,29 @@ const tables = [
   'transcript_briefs',
 ];
 
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+// JSON escapes survive SQLite's byte read, then become characters during
+// JSONB conversion. Check both object keys and nested values before batching.
+function checkJson(value) {
+  if (typeof value === 'string' && (value.includes('\0') || !value.isWellFormed()))
+    throw new Error('invalid Unicode');
+  if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      checkJson(key);
+      checkJson(child);
+    }
+  }
+}
+
 async function copyTable(source, target, table) {
-  const columns = (await target.query('SELECT * FROM civic.' + table + ' LIMIT 0')).fields.map((f) => f.name);
-  const original = source
-    .prepare('PRAGMA table_info(' + table + ')')
-    .all()
-    .map((c) => c.name);
+  const fields = (await target.query('SELECT * FROM civic.' + table + ' LIMIT 0')).fields;
+  const columns = fields.map((f) => f.name);
+  const jsonColumns = new Set(
+    fields.filter((f) => f.dataTypeID === pg.types.builtins.JSONB).map((f) => f.name),
+  );
+  const info = source.prepare('PRAGMA table_info(' + table + ')').all();
+  const original = info.map((c) => c.name);
   if (!original.length && table === 'transcript_briefs') return 0;
   if (
     !original.length ||
@@ -44,13 +61,40 @@ async function copyTable(source, target, table) {
     );
     batch = [];
   }
-  // Read as a blob so no driver can truncate at the first embedded NUL.
-  const projection = table === 'events' ? '*, CAST(doc_text AS BLOB) AS original_text' : '*';
-  for (const row of source.prepare('SELECT ' + projection + ' FROM ' + table).iterate()) {
-    if (row.original_text?.includes(0)) {
-      row.doc_text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
-        .decode(row.original_text)
-        .replaceAll('\0', ' ');
+  // Node 22 can stop at the first NUL when reading a SQLite TEXT value.
+  const textColumns = info.filter((c) => c.type.toUpperCase() === 'TEXT').map((c) => c.name);
+  const projection = columns
+    .map((c) => (textColumns.includes(c) ? `CAST("${c}" AS BLOB) AS "${c}"` : `"${c}"`))
+    .join(',');
+  for (const row of source.prepare('SELECT rowid AS source_row,' + projection + ' FROM ' + table).iterate()) {
+    for (const c of textColumns) {
+      if (row[c] === null) continue;
+      try {
+        const value = decoder.decode(row[c]);
+        if (value.includes('\0') && !(table === 'events' && c === 'doc_text'))
+          throw new Error('embedded NUL');
+        row[c] = value.replaceAll('\0', ' ');
+      } catch {
+        throw new Error(
+          `Invalid UTF-8 or NUL in ${table}.${c} at row ${row.id instanceof Uint8Array ? 'rowid=' + row.source_row : (row.id ?? row.source_row)}`,
+        );
+      }
+    }
+    const id = row.id ?? row.event_id ?? row.source_id ?? row.source_row;
+    for (const c of jsonColumns) {
+      if (row[c] === null) continue;
+      let parsed;
+      try {
+        parsed = JSON.parse(row[c]);
+        checkJson(parsed);
+      } catch {
+        throw new Error(`Invalid JSON or Unicode in ${table}.${c} at row ${id}`);
+      }
+      if (table === 'events' && c === 'raw' && row.event_type === 'meeting_transcript') {
+        const segments = parsed?.transcript?.segments;
+        if (!Array.isArray(segments) || !segments.length)
+          throw new Error(`Missing transcript segments in events.raw at row ${id}`);
+      }
     }
     batch.push(columns.map((c) => row[c]));
     if (batch.length === 100) await flush();
