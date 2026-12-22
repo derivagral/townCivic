@@ -66,15 +66,9 @@ export interface DocumentStore {
   ): Promise<StoredObject>;
   /** Whether this key is already stored. */
   has(key: string): Promise<boolean>;
-  /**
-   * Read an object back, or null if it is not there.
-   *
-   * Nothing in the pipeline calls this today. It exists because a store you
-   * cannot read from is a store you cannot verify — `documents check` does a
-   * round trip through it — and because serving an archived copy of a document
-   * the town has since removed is the obvious next use.
-   */
-  get(key: string): Promise<Uint8Array | null>;
+  /** Strict reads return null only for a missing object. Best-effort reads
+   * also return null on unavailable storage for older archive callers. */
+  get(key: string, options?: { strict?: boolean }): Promise<Uint8Array | null>;
 
   /** Reachability, credentials and a write/read/delete round trip. */
   check(): Promise<StoreCheck>;

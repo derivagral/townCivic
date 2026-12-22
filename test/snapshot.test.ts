@@ -1,10 +1,19 @@
+import { createHash } from 'node:crypto';
+import { createS3Documents } from '../src/documents/s3.ts';
 import { describe, expect, it, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ROOT, config } from '../src/config.ts';
 import { createLocalDocuments } from '../src/documents/local.ts';
-import { SNAPSHOT_DIGEST_KEY, SNAPSHOT_KEY, pullSnapshot, pushSnapshot } from '../src/commands/snapshot.ts';
+import {
+  checkpointRefresh,
+  resumeRefresh,
+  SNAPSHOT_DIGEST_KEY,
+  SNAPSHOT_KEY,
+  pullSnapshot,
+  pushSnapshot,
+} from '../src/commands/snapshot.ts';
 
 /**
  * Moving the built database between the pipeline and the web tier.
@@ -30,7 +39,7 @@ describe('snapshot', () => {
   it('publishes the database and installs it back byte for byte', async () => {
     writeDb('SQLite format 3 pretend');
     const pushed = await pushSnapshot(store);
-    expect(pushed).toMatchObject({ action: 'push', key: SNAPSHOT_KEY, unchanged: false });
+    expect(pushed).toMatchObject({ action: 'push', key: 'db/snapshots/0.db', unchanged: false });
 
     fs.rmSync(config.dbPath);
     const pulled = await pullSnapshot(store);
@@ -40,8 +49,6 @@ describe('snapshot', () => {
   });
 
   it('does not re-upload bytes the store already holds', async () => {
-    // Not content-addressed — the key is fixed so the deploy can name it — so
-    // the digest beside it is the only thing that can say nothing moved.
     writeDb('unchanged');
     await pushSnapshot(store);
     expect((await pushSnapshot(store)).unchanged).toBe(true);
@@ -54,9 +61,14 @@ describe('snapshot', () => {
     // A truncated transfer, which is what the digest is for. `overwrite` here
     // for the same reason the real push needs it: without it the store declines
     // to replace a key it already holds, and the corruption never lands.
-    await store.put(SNAPSHOT_KEY, new TextEncoder().encode('the real datab'), 'application/vnd.sqlite3', {
-      overwrite: true,
-    });
+    await store.put(
+      'db/snapshots/0.db',
+      new TextEncoder().encode('the real datab'),
+      'application/vnd.sqlite3',
+      {
+        overwrite: true,
+      },
+    );
 
     await expect(pullSnapshot(store)).rejects.toThrow(/corrupt/i);
     // And it did not install the bad copy over the good one.
@@ -81,11 +93,31 @@ describe('snapshot', () => {
     await expect(pullSnapshot(store)).rejects.toThrow(/snapshot/i);
   });
 
-  it('writes a digest beside the database', async () => {
-    writeDb('some database');
-    const pushed = await pushSnapshot(store);
-    const digest = await store.get(SNAPSHOT_DIGEST_KEY);
-    expect(new TextDecoder().decode(digest!).trim()).toBe(pushed.sha256);
+  it('upgrades a checksummed legacy snapshot and preserves the published version on interrupted promotion', async () => {
+    const body = new TextEncoder().encode('legacy');
+    await store.put(SNAPSHOT_KEY, body, 'application/vnd.sqlite3');
+    await expect(pullSnapshot(store)).rejects.toThrow(/corrupt/);
+    await store.put(
+      SNAPSHOT_DIGEST_KEY,
+      new TextEncoder().encode(createHash('sha256').update(body).digest('hex')),
+      'text/plain',
+    );
+    await pullSnapshot(store);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('legacy');
+    for (const text of ['one', 'two', 'three', 'four']) {
+      writeDb(text);
+      await pushSnapshot(store);
+    }
+    writeDb('five');
+    const put = store.put.bind(store);
+    store.put = async (...args) => {
+      if (args[0] === 'db/current.json') throw new Error('interrupted');
+      return put(...args);
+    };
+    await expect(pushSnapshot(store)).rejects.toThrow('interrupted');
+    await pullSnapshot(store);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('four');
+    expect(new TextDecoder().decode((await store.get('db/snapshots/2.db'))!)).toBe('three');
   });
 });
 
@@ -208,9 +240,98 @@ describe('the deployment files', () => {
     expect(deploy).toMatch(/workflows: \['Refresh', 'Interpret'\]/);
   });
 
-  it('caches the derived database rather than copying the R2 archive through Actions', () => {
+  it('restores hosted state before imports and restricts Actions cache to local runs', () => {
     const refresh = read('.github', 'workflows', 'refresh.yml');
+    expect(refresh).toContain('npm run --silent snapshot -- --pull --json');
+    expect(refresh).toContain('steps.published.outputs.base');
+    expect(refresh).toContain('refresh-progress.ts resume');
+    expect(refresh.indexOf('refresh-progress.ts resume')).toBeLessThan(
+      refresh.indexOf('npm run transcripts:import'),
+    );
+    expect(refresh).toContain(
+      "if: failure() && !cancelled() && vars.S3_BUCKET != '' && steps.imports.outcome == 'success'",
+    );
+    expect(refresh.indexOf('refresh-progress.ts save')).toBeGreaterThan(refresh.indexOf('npm run status'));
+    for (const file of ['deploy.yml', 'interpret.yml'])
+      expect(read('.github', 'workflows', file)).not.toContain('refresh-progress.ts');
+    expect(refresh.indexOf('snapshot -- --pull')).toBeLessThan(refresh.indexOf('npm run transcripts:import'));
+    expect(refresh).toContain("if: vars.S3_BUCKET == ''\n        uses: actions/cache/restore");
+    expect(refresh).toContain("if: success() && vars.S3_BUCKET == ''\n        uses: actions/cache/save");
     expect(refresh).toMatch(/path: data\/towncivic\.db/g);
     expect(refresh).not.toMatch(/^\s+path: data$/m);
+  });
+});
+
+describe('publication continuity', () => {
+  it.each([503, 403, 0])(
+    'fails closed on a manifest read error (%i) before reading legacy data or writing slots',
+    async (code) => {
+      const requests: string[] = [];
+      const s3 = createS3Documents({
+        bucket: 'test',
+        endpoint: 'https://fake.invalid',
+        accessKeyId: 'fake',
+        secretAccessKey: 'fake',
+        fetchImpl: async (url, init) => {
+          const path = new URL(String(url)).pathname;
+          requests.push(init?.method + ' ' + path);
+          if (!code) throw new Error('timeout');
+          return new Response(null, { status: code });
+        },
+      });
+      writeDb('local work');
+      await expect(pullSnapshot(s3)).rejects.toThrow(/current.json/);
+      await expect(pushSnapshot(s3)).rejects.toThrow(/current.json/);
+      expect(requests).toEqual(['GET /test/db/current.json', 'GET /test/db/current.json']);
+      expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('local work');
+    },
+  );
+  it('accepts an S3 404 as a missing manifest for legacy bootstrap', async () => {
+    const body = 'legacy snapshot';
+    const s3 = createS3Documents({
+      bucket: 'test',
+      endpoint: 'https://fake.invalid',
+      accessKeyId: 'fake',
+      secretAccessKey: 'fake',
+      fetchImpl: async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path.endsWith('current.json')) return new Response(null, { status: 404 });
+        return new Response(
+          path.endsWith('.sha256') ? createHash('sha256').update(body).digest('hex') : body,
+        );
+      },
+    });
+    await pullSnapshot(s3);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe(body);
+  });
+  it('resumes only unpublished work belonging to the verified base and respects Interpret', async () => {
+    writeDb('published');
+    const base = await pushSnapshot(store);
+    writeDb('partial');
+    await checkpointRefresh(base.sha256, store);
+    await pullSnapshot(store);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('published');
+    expect(await resumeRefresh(base.sha256, store)).toBe(true);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('partial');
+    writeDb('more progress');
+    await checkpointRefresh(base.sha256, store);
+    await pullSnapshot(store);
+    await resumeRefresh(base.sha256, store);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('more progress');
+    writeDb('paid interpretation');
+    await pushSnapshot(store);
+    const updated = await pullSnapshot(store);
+    expect(await resumeRefresh(updated.sha256, store)).toBe(false);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('paid interpretation');
+  });
+  it('leaves published data installed when checkpoint bytes are corrupt', async () => {
+    writeDb('published');
+    const base = await pushSnapshot(store);
+    writeDb('partial');
+    await checkpointRefresh(base.sha256, store);
+    await pullSnapshot(store);
+    await store.put('db/refresh/0.db', new Uint8Array(), null, { overwrite: true });
+    await expect(resumeRefresh(base.sha256, store)).rejects.toThrow(/corrupt/);
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('published');
   });
 });

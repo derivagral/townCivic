@@ -149,7 +149,19 @@ export function status(db: Db, jurisdiction: string, now = new Date()): StatusRe
     problems.push('no source has ever been fetched — run `npm run ingest`');
   } else {
     for (const source of sources.filter((s) => s.enabled)) {
-      if (source.lastError) problems.push(`${source.sourceId}: last fetch failed — ${source.lastError}`);
+      // Keep the failed attempt visible, but let imported transcripts and
+      // other towns publish while MATV challenges the hosted runner.
+      if (
+        source.sourceId === 'milton-ma:transcripts:matv' &&
+        source.events > 0 &&
+        source.lastStatus === 202 &&
+        source.lastError === 'WordPress request failed: HTTP 202 — SiteGround challenge'
+      ) {
+        warnings.push(
+          `${source.sourceId}: ${source.lastError}. Keeping existing transcripts. Check the next poll.`,
+        );
+      } else if (source.lastError)
+        problems.push(`${source.sourceId}: last fetch failed — ${source.lastError}`);
       else if (source.lastStatus && source.lastStatus >= 400) {
         problems.push(`${source.sourceId}: HTTP ${source.lastStatus}`);
       }

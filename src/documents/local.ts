@@ -45,10 +45,11 @@ export function createLocalDocuments(dir = config.docStoreDir): DocumentStore {
       return fs.existsSync(absolute(key));
     },
 
-    async get(key) {
+    async get(key, options) {
       try {
         return new Uint8Array(fs.readFileSync(absolute(key)));
-      } catch {
+      } catch (error) {
+        if (options?.strict && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         return null;
       }
     },

@@ -652,7 +652,7 @@ deployment shapes, a systemd unit, and what to watch.
 
 The short version: `.github/workflows/refresh.yml` runs ingest, extraction,
 linking and geocoding twice a day, restores the previous database from the
-Actions cache, and publishes it for deployment. Interpretation is deliberately
+published R2 snapshot, and publishes it for deployment. Interpretation is deliberately
 manual: run it locally, or dispatch `.github/workflows/interpret.yml`, which
 publishes its updated snapshot and triggers the same Fly deploy path.
 
@@ -784,10 +784,31 @@ and the town's own file.
 
 ### Migrations, and clearing one town
 
-The database is a cache. The document store is the authority, `events` is
-derivable from documents by re-fetching, and everything below `events` is
-derivable from `events` with no network at all. So the recovery for anything is
-to drop a layer and re-run the stage that fills it — which is what `clear` does:
+Hosted Refresh, Interpret and Deploy share one database history. Before the first
+versioned publication, readers use the legacy database and its required digest.
+After that, `db/current.json` identifies the current and previous slots and
+their SHA-256 checksums. Three rotating objects in `db/snapshots/` keep an
+interrupted upload from overwriting either version. Serialize all pushes.
+Only a missing manifest (HTTP 404 on S3) permits legacy bootstrap. A timeout,
+access error or server failure stops both reads and writes.
+
+After a successful import, failed hosted runs save unpublished work in two
+alternating slots under `db/refresh/`. Only Refresh reads this checkpoint,
+after verifying the published database. It resumes when the base SHA-256
+matches and the checkpoint passes its own checksum. A new published digest
+invalidates the checkpoint. If checkpoint verification fails, pause Refresh,
+inspect the error and remove only `db/refresh/progress.json` to discard
+unpublished work and restart from the published database.
+
+For rollback, pause writers, verify the previous slot against its digest,
+download it to an isolated TOWNCIVIC_DB and publish with the current CLI.
+Never run an old publisher against this bucket after cutover. A new bucket
+needs an explicit initial snapshot before hosted Refresh can run.
+
+Keep a backup before clearing records or paid model readings. Re-fetching
+depends on upstream availability, and re-running a model can cost money
+and produce different results. Use `clear` to selectively rebuild a layer
+after reviewing the dry run.
 
 ```bash
 npx tsx src/cli.ts clear --jurisdiction hull-ma --scope derived --dry-run

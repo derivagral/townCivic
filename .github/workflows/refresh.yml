@@ -10,20 +10,8 @@ name: Refresh
 # delay in `fetch/http.ts` is what keeps several towns in one run from becoming
 # a burst at any one of them.
 #
-# Where the state goes, now that there are two kinds of it:
-#
-#   the archive     `TOWNCIVIC_DOCUMENTS=s3` puts every raw document in a
-#                   bucket. This is the part that cannot be regenerated — once
-#                   a town takes a document down, the bucket holds the only
-#                   copy — and it is the reason this job no longer depends on
-#                   the Actions cache surviving.
-#   the database    still the Actions cache, and still only a cache. Losing it
-#                   costs a re-fetch rather than an archive: `ingest` loses its
-#                   stored ETags and `extract` loses the record of what it has
-#                   already opened, so the towns get asked for everything
-#                   again. Slow and impolite, not destructive. Worth keeping,
-#                   not worth depending on.
-#
+# Hosted writers start from the same published snapshot. A missing or
+# corrupt snapshot needs explicit recovery before the next publication.
 # Nothing is committed back to the repository — a binary that changes twice a
 # day does not belong in git history.
 #
@@ -63,7 +51,7 @@ jobs:
     # branch runs.
     #
     # Unset them and the job still works: `TOWNCIVIC_DOCUMENTS` falls back to
-    # `local`, and the archive lives and dies with the Actions cache.
+    # `local`, and the job only keeps the database in Actions cache.
     env:
       TOWNCIVIC_DOCUMENTS: ${{ vars.S3_BUCKET && 's3' || 'local' }}
       S3_BUCKET: ${{ vars.S3_BUCKET }}
@@ -92,7 +80,24 @@ jobs:
       # Restoring the previous database is what makes this incremental:
       # conditional GETs cost the town nothing for pages that have not changed,
       # and `extract` only opens documents it has not already read.
-      - name: Restore the previous database
+      - name: Restore the published database
+        id: published
+        if: vars.S3_BUCKET != ''
+        run: |
+          npm run --silent snapshot -- --pull --json > "$RUNNER_TEMP/published.json"
+          base=$(jq -er '.sha256' "$RUNNER_TEMP/published.json")
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      # Only Refresh can resume unpublished work. A newer publication
+      # (including Interpret) changes the digest and invalidates the checkpoint.
+      - name: Resume matching Refresh work
+        if: vars.S3_BUCKET != ''
+        env:
+          BASE_SHA: ${{ steps.published.outputs.base }}
+        run: node --import tsx src/commands/refresh-progress.ts resume "$BASE_SHA"
+
+      - name: Restore the previous local database
+        if: vars.S3_BUCKET == ''
         uses: actions/cache/restore@v4
         with:
           # R2 owns the raw archive. Restoring data/documents here used to move
@@ -108,6 +113,7 @@ jobs:
       # Receipts are cached with the events. If the cache is lost, replaying the
       # cumulative manifest reconstructs transcripts without re-fetching MATV.
       - name: Import uploaded transcripts
+        id: imports
         run: npm run transcripts:import -- --jurisdiction all
 
       # Every registered town, in one pass. A town whose sources are all
@@ -133,19 +139,27 @@ jobs:
         run: npm run geocode -- --jurisdiction all --limit 50
         continue-on-error: true
 
-      - name: Save the database
+      # Runs even when a step above failed, so a broken run still reports what
+      # state it left things in. Stale or legitimately empty sources are
+      # warnings. Known MATV challenges with existing records also warn.
+      - name: Status
         if: always()
+        run: npm run status -- --jurisdiction all
+
+      # Preserve incremental work after a failed source/status check. Never
+      # save a database when restore, resume or transcript import failed.
+      - name: Checkpoint unpublished Refresh work
+        if: failure() && !cancelled() && vars.S3_BUCKET != '' && steps.imports.outcome == 'success'
+        env:
+          BASE_SHA: ${{ steps.published.outputs.base }}
+        run: node --import tsx src/commands/refresh-progress.ts save "$BASE_SHA"
+
+      - name: Save the local database
+        if: success() && vars.S3_BUCKET == ''
         uses: actions/cache/save@v4
         with:
           path: data/towncivic.db
           key: towncivic-db-${{ github.run_id }}
-
-      # Runs even when a step above failed, so a broken run still reports what
-      # state it left things in. Stale or legitimately empty sources are
-      # warnings; fetch failures remain problems and stop publication.
-      - name: Status
-        if: always()
-        run: npm run status -- --jurisdiction all
 
       # To the bucket, at a key the deploy can name. The artifact below stays
       # for humans — it expires, and fetching it needs a GitHub token — but this
