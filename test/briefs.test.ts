@@ -39,3 +39,33 @@ it('previews, checks evidence, caches and hides stale readings', async () => {
   expect(readBrief(db, 'a', raw.replace('park', 'school'))).toBeNull();
   db.close();
 });
+
+it('provides timestamped keyword excerpts without a model, API request or stored AI result', async () => {
+  const db = openDb(':memory:');
+  const text = 'We discussed the budget for next year at this meeting.';
+  const raw = JSON.stringify({
+    transcript: {
+      version: 1,
+      origin: 'publisher-auto',
+      videoId: 'abcdefghijk',
+      meetingDate: null,
+      segments: [text, text, 'Thanks everyone.'].map((text, i) => ({
+        startSeconds: i * 10,
+        endSeconds: i * 10 + 9,
+        speakerLabel: '1',
+        text,
+      })),
+    },
+  });
+  db.exec('CREATE TEMP TABLE events(id TEXT,event_type TEXT,raw TEXT)');
+  db.prepare("INSERT INTO events VALUES ('a','meeting_transcript',?)").run(raw);
+  const call = vi.fn();
+  vi.stubGlobal('fetch', call);
+  expect(await generateBrief(db, 'a')).toMatchObject({
+    status: 'excerpts',
+    excerpts: [{ topic: 'Budget and taxes', quote: text, seconds: 0, url: expect.stringContaining('t=0s') }],
+  });
+  expect(readBrief(db, 'a', raw)).toBeNull();
+  expect(call).not.toHaveBeenCalled();
+  db.close();
+});

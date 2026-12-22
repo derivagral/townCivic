@@ -1,3 +1,4 @@
+import { transcriptExcerpts } from '../transcript-excerpts.ts';
 import type { Identity, AccountCapabilities } from '../accounts/store.ts';
 import type { ReaderLocation } from '../accounts/location.ts';
 import { formatTimestamp, transcriptFromRaw, transcriptVideoUrl } from '../transcripts.ts';
@@ -476,6 +477,7 @@ export function renderEvent(model: EventViewModel): string {
 
   // Show publisher transcript passages when available; otherwise show the
   // agenda extracted from the notice PDF.
+  const excerpts = transcript && !model.brief ? transcriptExcerpts(transcript) : [];
   const transcriptView = transcript
     ? `<section class="agenda"><h2>Transcript</h2>
          <p class="count">Automatic transcript published by Milton Access TV. Speaker numbers are source labels; identities and attendance have not been verified.</p>
@@ -545,7 +547,18 @@ export function renderEvent(model: EventViewModel): string {
       )
       .join('')}
   </section>`
-      : ''
+      : excerpts.length
+        ? `<section class="agenda"><h2>Transcript excerpts</h2>
+      <p class="count">Selected by keyword from the automatic transcript. Follow the timestamps for context.</p>
+      ${excerpts
+        .map(
+          (
+            item,
+          ) => `<article><h3>${escapeHtml(item.topic)} · <a href="${escapeHtml(item.url)}">${formatTimestamp(item.seconds)}</a></h3>
+      <p>${escapeHtml(item.quote)}</p></article>`,
+        )
+        .join('')}</section>`
+        : ''
   }
   ${agenda}
   ${matters}

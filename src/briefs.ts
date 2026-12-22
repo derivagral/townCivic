@@ -1,3 +1,4 @@
+import { transcriptExcerpts } from './transcript-excerpts.ts';
 import { createHash } from 'node:crypto';
 import type { Db } from './db/index.ts';
 import { transcriptFromRaw, transcriptVideoUrl, type TranscriptArtifact } from './transcripts.ts';
@@ -49,13 +50,14 @@ export function readBrief(db: Db, id: string, raw: string) {
   }
 }
 
-export async function generateBrief(db: Db, id: string, model: string, key?: string) {
+export async function generateBrief(db: Db, id: string, model?: string, key?: string) {
   const raw = db
     .prepare("SELECT raw FROM events WHERE id=? AND event_type='meeting_transcript'")
     .get(id)?.raw;
   const t = typeof raw === 'string' ? transcriptFromRaw(raw) : null;
   if (!t || typeof raw !== 'string')
     throw new Error('Expected a meeting transcript with timestamped passages');
+  if (!model) return { status: 'excerpts', excerpts: transcriptExcerpts(t) };
   if (readBrief(db, id, raw)?.model === model) return { status: 'cached' };
   const content = JSON.stringify(t.segments.map((s, i) => [i, s.text]));
   const bytes = Buffer.byteLength(content);

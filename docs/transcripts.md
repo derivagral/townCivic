@@ -281,7 +281,13 @@ References: [WordPress posts API](https://developer.wordpress.org/rest-api/refer
 
 ## Meeting topics
 
-Use a local copy of the meeting database. Take EVENT_ID from /event/EVENT_ID.
+With no provider, transcript pages show timestamped excerpts selected by
+keyword when matches exist. Run `npm run brief -- "$EVENT_ID"` to inspect
+them locally. No key, network request or stored summary is needed. These
+passages may miss topics or include incidental mentions. A valid generated
+summary takes precedence on the web page.
+
+For optional AI generation use a local copy of the meeting database. Take EVENT_ID from /event/EVENT_ID.
 Choose a low-cost Anthropic text model available to your API account.
 
 ```sh
@@ -300,11 +306,9 @@ before sharing. Exact excerpt checks cannot establish that a claim follows.
 
 The web event page reads the current brief from SQLite. No public generation
 endpoint, scheduled calls or mobile changes. Treat the entire database as
-public. A local run changes only that database. Refresh builds from Actions
-cache, so a separately published snapshot can lose these rows on refresh.
-Before automatic rollout, persist reviewed briefs in the document store keyed
-by event, transcript hash, model and prompt version and import them during
-Refresh. Never publish a stale laptop database over the hosted snapshot.
+public. A local run changes only that database. Generate
+shared summaries through a serialized publisher after the database continuity
+fix. Never publish a laptop snapshot over the hosted database.
 
 For personalized readings, use a separate account database with owner-only
 access and include user, preferences and source revision in cache keys.
