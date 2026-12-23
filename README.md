@@ -25,6 +25,16 @@ agendas: Milton's notices are fillable PDFs, so the agenda arrives as a _named
 form field_ — structured data, not prose. See
 [Reading the documents](#reading-the-documents).
 
+## Support townCivic
+
+A board that meets twice a year can be easy to miss. When its agenda feed
+goes quiet, someone has to check whether the board took a break or the town
+moved its notices. Keeping the archive online and [adding more towns](#adding-a-town)
+also take ongoing work.
+
+You can help by reporting a missing meeting. Include the town, board,
+meeting date and a link to the official notice.
+
 ## Mobile reader
 
 The Expo / React Native client lives in `apps/mobile` in this npm-workspace
