@@ -483,7 +483,7 @@ export function renderEvent(model: EventViewModel): string {
          <p class="count">Automatic transcript published by Milton Access TV. Speaker numbers are source labels; identities and attendance have not been verified.</p>
          ${transcript.segments
            .map(
-             (segment, index) => `<div id="passage-${index + 1}">
+             (segment, index) => `<div class="transcript-passage" id="passage-${index + 1}" tabindex="-1">
            <h3><a href="${escapeHtml(transcriptVideoUrl(transcript.videoId, segment.startSeconds))}" rel="noopener noreferrer">${formatTimestamp(segment.startSeconds)}–${formatTimestamp(segment.endSeconds)}</a> · ${escapeHtml(segment.speakerLabel)}</h3>
            ${segment.text
              .split('\n\n')

@@ -1,6 +1,7 @@
 import type { EventRow, SearchEvidence } from '../db/repo.ts';
 import { EVENT_TYPE_LABELS } from '../taxonomy.ts';
-import { transcriptFromRaw } from '../transcripts.ts';
+import { formatTimestamp, transcriptFromRaw } from '../transcripts.ts';
+import { matchingTranscriptPassage } from '../transcript-search.ts';
 import { formatDate, dayKey, formatDayHeading } from '../util/dates.ts';
 import { escapeHtml as esc, layout, EMPTY_FILTERS, withTown } from './views.ts';
 import type { TownView, Facet } from './views.ts';
@@ -44,6 +45,10 @@ export function renderMeetings(model: MeetingsModel): string {
           .map((row) => {
             const transcript = row.event_type === 'meeting_transcript' ? transcriptFromRaw(row.raw) : null;
             const evidence = model.evidence[row.id];
+            const passage =
+              transcript && evidence?.source === 'record'
+                ? matchingTranscriptPassage(transcript, evidence.text)
+                : null;
             const excerpt = evidence
               ? evidence.text
                   .split(/(\[\[|\]\])/)
@@ -56,7 +61,7 @@ export function renderMeetings(model: MeetingsModel): string {
             return `<article class="event meeting-card">
       <div class="meeting-meta"><span>${esc(row.body ?? row.agency)}</span><span class="badge ${transcript ? 'transcript-badge' : 'kind'}">${esc(EVENT_TYPE_LABELS[row.event_type as keyof typeof EVENT_TYPE_LABELS] ?? row.event_type)}</span></div>
       <h3><a href="/event/${esc(row.id)}">${esc(row.title)}</a></h3>
-      ${excerpt ? `<p class="${evidence ? 'search-evidence' : 'transcript-excerpt'}">${evidence ? '<span>Matching passage</span>' : ''}${excerpt}</p>` : ''}
+      ${excerpt ? `<p class="${evidence ? 'search-evidence' : 'transcript-excerpt'}">${evidence ? '<span>Matching passage</span>' : ''}${excerpt}${passage ? `<a class="matching-passage-link" href="/event/${esc(row.id)}#passage-${passage.passage}">Jump to matching passage · ${formatTimestamp(passage.seconds)}</a>` : ''}</p>` : ''}
       <div class="meeting-links"><a href="/event/${esc(row.id)}">${transcript ? 'Read transcript' : 'Open record'} →</a><span>${esc(row.source_label ?? row.agency)}${!row.occurred_at ? ` · posted ${esc(formatDate(row.published_at ?? row.first_seen_at))}` : ''}</span></div>
     </article>`;
           })

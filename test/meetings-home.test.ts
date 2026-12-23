@@ -73,6 +73,54 @@ describe('meeting-first browsing', () => {
     expect((await app.request('/?q=budget')).status).toBe(200); // existing links
   });
 
+  it('jumps from an FTS excerpt to the late transcript passage and preserves record links', async () => {
+    event('late', 'meeting_transcript');
+    event('minutes', 'meeting_minutes');
+    event('title-only', 'meeting_transcript');
+    const segments = [
+      { startSeconds: 0, endSeconds: 60, speakerLabel: 'Speaker 1', text: 'Opening remarks.' },
+      {
+        startSeconds: 10274,
+        endSeconds: 10300,
+        speakerLabel: 'Speaker 2',
+        text: 'The Flock contract was discussed in the later proceedings.',
+      },
+    ];
+    db.prepare('UPDATE events SET doc_text = ?, raw = ? WHERE id = ?').run(
+      segments.map((s) => s.text).join('\n\n'),
+      JSON.stringify({
+        transcript: {
+          version: 1,
+          origin: 'publisher-auto',
+          videoId: 'dQw4w9WgXcQ',
+          meetingDate: '2026-01-01',
+          segments,
+        },
+      }),
+      'late',
+    );
+    db.prepare("UPDATE events SET title = 'Flock agenda' WHERE id = 'title-only'").run();
+    db.prepare("UPDATE events SET doc_text = 'Flock minutes' WHERE id = 'minutes'").run();
+
+    const results = load(await (await app.request('/meetings?q=Flock&kind=all')).text());
+    const jump = results('.matching-passage-link');
+    expect(jump).toHaveLength(1);
+    expect(jump.text()).toContain('2:51:14');
+    expect(jump.attr('href')).toBe('/event/late#passage-2');
+    expect(results('a[href="/event/late"]').text()).toContain('Read transcript');
+    expect(results('a[href="/event/minutes"]').text()).toContain('Open record');
+    expect(results('a[href="/event/title-only"]').text()).toContain('Read transcript');
+
+    const detail = load(await (await app.request('/event/late')).text());
+    const target = detail('#passage-2');
+    expect(target).toHaveLength(1);
+    expect(target.text()).toContain('The Flock contract');
+    expect(target.find('h3 a').attr('href')).toContain('t=10274s');
+
+    const unfiltered = load(await (await app.request('/meetings')).text());
+    expect(unfiltered('.matching-passage-link')).toHaveLength(0);
+  });
+
   it('paginates in meeting-date order with the complete board list, and preserves filters', async () => {
     for (let i = 0; i < 63; i++)
       event(
