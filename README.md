@@ -29,13 +29,10 @@ form field_ — structured data, not prose. See
 
 A board that meets twice a year can be easy to miss. When its agenda feed
 goes quiet, someone has to check whether the board took a break or the town
-moved its notices. Support helps cover that work, along with hosting the
-archive and [adding more towns](#adding-a-town).
+moved its notices. Keeping the archive online and [adding more towns](#adding-a-town)
+also take ongoing work.
 
-To discuss sponsorship, [open a public issue](https://github.com/derivagral/townCivic/issues/new?title=Sponsorship%20inquiry).
-Please leave payment details and private contact information out of the issue.
-
-You can also help by reporting a missing meeting. Include the town, board,
+You can help by reporting a missing meeting. Include the town, board,
 meeting date and a link to the official notice.
 
 ## Mobile reader
