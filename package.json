@@ -47,6 +47,7 @@
   "dependencies": {
     "@hono/node-server": "^2.2.0",
     "cheerio": "^1.0.0",
+    "domutils": "file:vendor/domutils-compat",
     "fast-xml-parser": "^5.12.2",
     "hono": "^4.13.28",
     "pdfjs-dist": "^4.10.38",
@@ -69,6 +70,7 @@
     "react-native-worklets": "0.10.1",
     "cheerio": {
       "css-what": "8.1.0",
+      "domutils": "$domutils",
       "parse5": "8.1.1"
     }
   }
