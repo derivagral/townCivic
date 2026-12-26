@@ -23,15 +23,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci --workspaces=false
+      - run: npm ci --workspaces=false --omit=dev --ignore-scripts
       - name: Probe one Hull source
         # No production secrets/cache, cookies, retries, ingest, or publication.
         run: |
@@ -43,7 +43,7 @@ jobs:
           if [ -f hull-access.json ]; then
             cat hull-access.json >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: hull-access-${{ github.run_id }}

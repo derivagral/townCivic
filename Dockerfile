@@ -25,20 +25,9 @@ FROM node:22-slim AS base
 WORKDIR /app
 ENV NODE_ENV=production
 
-# `--include=dev` on purpose: this project runs TypeScript directly through
-# `tsx`, which is a devDependency, so pruning it leaves an image that cannot
-# start. There is no build step to prune *to* — the source is what runs, which
-# is also what makes a stack trace in production point at a real line of this
-# repository.
-#
-# The flag has to be explicit because `ENV NODE_ENV=production` above means
-# `npm ci` omits devDependencies on its own, with no flag and no warning. This
-# file said "without `--omit=dev` on purpose" for exactly that reason and was
-# wrong: npm was pruning tsx anyway, `npx` was silently downloading it from the
-# registry at container start, and the machines were running a version the
-# lockfile does not pin.
+# tsx runs the source directly and is a production dependency.
 COPY package.json package-lock.json ./
-RUN npm ci --workspaces=false --include=dev --no-audit --no-fund
+RUN npm ci --workspaces=false --omit=dev --ignore-scripts --no-audit --no-fund
 
 COPY src ./src
 COPY tsconfig.json ./

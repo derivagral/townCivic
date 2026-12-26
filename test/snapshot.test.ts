@@ -140,22 +140,8 @@ describe('the deployment files', () => {
   });
 
   it('keeps tsx available, since the source is what runs', () => {
-    // Pruning devDependencies removes the thing that executes the TypeScript.
-    //
-    // This assertion used to be `not.toMatch(/--omit=dev/)` and was green while
-    // the image was broken, because there is a second way to prune and the
-    // Dockerfile was using it: `ENV NODE_ENV=production` makes `npm ci` omit
-    // devDependencies with no flag on the line to see. So check both routes.
-    const dockerfile = read('Dockerfile');
-    const install = dockerfile.split('\n').find((line) => line.startsWith('RUN npm ci'));
-    expect(install).toBeDefined();
-    expect(install).not.toMatch(/--omit=dev/);
-    if (/^ENV NODE_ENV=production/m.test(dockerfile)) {
-      expect(
-        install,
-        'NODE_ENV=production prunes devDependencies unless --include=dev says otherwise',
-      ).toMatch(/--include=dev/);
-    }
+    expect(JSON.parse(read('package.json')).dependencies.tsx).toBeTruthy();
+    expect(read('Dockerfile')).toMatch(/^RUN npm ci .*--omit=dev/m);
   });
 
   it('starts the server without reaching for the registry', () => {

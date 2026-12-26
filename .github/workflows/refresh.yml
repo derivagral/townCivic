@@ -61,14 +61,14 @@ jobs:
       S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
           cache: npm
 
-      - run: npm ci --workspaces=false
+      - run: npm ci --workspaces=false --omit=dev --ignore-scripts
 
       # Fail before the first request rather than after. If the bucket is
       # misconfigured, every `put` in `ingest` throws — but only after the
@@ -98,7 +98,7 @@ jobs:
 
       - name: Restore the previous local database
         if: vars.S3_BUCKET == ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           # R2 owns the raw archive. Restoring data/documents here used to move
           # more than 400 MB through the cache on every run for no benefit.
@@ -156,7 +156,7 @@ jobs:
 
       - name: Save the local database
         if: success() && vars.S3_BUCKET == ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: data/towncivic.db
           key: towncivic-db-${{ github.run_id }}
@@ -174,7 +174,7 @@ jobs:
 
       - name: Publish the database as an artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: towncivic-db
           path: data/towncivic.db

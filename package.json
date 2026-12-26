@@ -45,20 +45,20 @@
     "mobile:export": "npm run export:ios --workspace @towncivic/mobile"
   },
   "dependencies": {
-    "@hono/node-server": "^1.14.0",
+    "@hono/node-server": "^2.2.0",
     "cheerio": "^1.0.0",
-    "fast-xml-parser": "^5.0.0",
-    "hono": "^4.7.0",
+    "fast-xml-parser": "^5.12.2",
+    "hono": "^4.13.28",
     "pdfjs-dist": "^4.10.38",
-    "undici": "^7.29.0",
-    "zod": "^3.24.0"
+    "tsx": "^4.23.12",
+    "undici": "^7.30.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",
     "prettier": "^3.5.0",
-    "tsx": "^4.19.0",
     "typescript": "^5.8.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "workspaces": [
     "apps/*",
@@ -66,6 +66,10 @@
   ],
   "overrides": {
     "react-native-reanimated": "4.5.1",
-    "react-native-worklets": "0.10.1"
+    "react-native-worklets": "0.10.1",
+    "cheerio": {
+      "css-what": "8.1.0",
+      "parse5": "8.1.1"
+    }
   }
 }
