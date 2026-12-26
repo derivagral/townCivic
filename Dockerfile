@@ -27,6 +27,7 @@ ENV NODE_ENV=production
 
 # tsx runs the source directly and is a production dependency.
 COPY package.json package-lock.json ./
+COPY vendor/domutils-compat ./vendor/domutils-compat
 RUN npm ci --workspaces=false --omit=dev --ignore-scripts --no-audit --no-fund
 
 COPY src ./src
