@@ -51,7 +51,7 @@ export const sourceSchema = z.object({
   confidence: z.enum(CONFIDENCES).default('unverified'),
   enabled: z.boolean().default(true),
   /** Adapter-specific knobs (CSS selectors, CivicPlus category ids, ...). */
-  options: z.record(z.unknown()).default({}),
+  options: z.record(z.string(), z.unknown()).default({}),
   notes: z.string().optional(),
 });
 

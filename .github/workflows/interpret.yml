@@ -66,14 +66,14 @@ jobs:
       INTERPRET_FORCE: ${{ inputs.force }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
           cache: npm
 
-      - run: npm ci --workspaces=false
+      - run: npm ci --workspaces=false --omit=dev --ignore-scripts
 
       # The model SDK stays out of the default install. Bring one pinned version
       # into this disposable runner only when the metered provider was selected.
@@ -99,7 +99,7 @@ jobs:
         run: npm run --silent snapshot
 
       - name: Publish the database as an artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: towncivic-db-interpreted
           path: data/towncivic.db

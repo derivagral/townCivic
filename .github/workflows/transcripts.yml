@@ -42,15 +42,15 @@ jobs:
       TOWNCIVIC_MAX_RETRIES: '1'
       MATV_MAX_PAGES: ${{ inputs.max_pages || 2 }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci --workspaces=false
+      - run: npm ci --workspaces=false --omit=dev --ignore-scripts
       - name: Check batch limit
         run: |
           node -e 'const n=Number(process.env.MATV_MAX_PAGES); if(!Number.isInteger(n)||n<1||n>30) process.exit(1)'
@@ -69,7 +69,7 @@ jobs:
           if [ -f "$TOWNCIVIC_DATA_DIR/report.json" ]; then
             cat "$TOWNCIVIC_DATA_DIR/report.json" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: matv-api-check-${{ github.run_id }}
