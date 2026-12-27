@@ -30,7 +30,14 @@ export interface Page<T> {
   nextPage: number | null;
   sampleData: boolean;
 }
+export interface TranscriptStatus {
+  /** Latest transcript's meeting time across the town, independent of filters. */
+  latestMeetingAt: string | null;
+  /** Completed discovery cutoff shared by all enabled transcript feeds. */
+  syncedThrough: string | null;
+}
 export interface EventPage extends Page<EventSummary> {
+  transcriptStatus?: TranscriptStatus | null;
   boards: { value: string; n: number }[];
 }
 export interface TranscriptSegment {
