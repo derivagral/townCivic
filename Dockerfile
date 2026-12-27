@@ -21,7 +21,7 @@
 # image gets slow to push and `snapshot --pull` at boot starts being the better
 # deal — with a baked copy kept as the floor, so booting still cannot fail.
 
-FROM node:22-slim AS base
+FROM node:26-slim AS base
 WORKDIR /app
 ENV NODE_ENV=production
 
