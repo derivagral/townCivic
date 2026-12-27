@@ -150,6 +150,15 @@ function BrowseTown({ initialView, town }: { initialView: BrowseView; town: stri
         </View>
       )}
       <SampleNotice visible={data?.sampleData} />
+      {data?.transcriptStatus && (
+        <Text style={styles.muted}>
+          Latest meeting transcript · {dateLabel(data.transcriptStatus.latestMeetingAt) || 'None yet'}
+          {'\n'}
+          {data.transcriptStatus.syncedThrough
+            ? 'Synced through ' + dateLabel(data.transcriptStatus.syncedThrough)
+            : 'Sync date unavailable'}
+        </Text>
+      )}
       {data && (
         <Text style={styles.label}>
           {data.total.toLocaleString()} {view === 'transcripts' ? 'TRANSCRIPTS' : 'RECORDS'}

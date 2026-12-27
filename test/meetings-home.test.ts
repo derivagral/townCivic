@@ -203,3 +203,54 @@ it('reports confirmation success as 200 and does not show the local recovery war
   expect(html).not.toContain('Local accounts do not support password recovery');
   expect(load(html)('input[name=next]').val()).toBe('/meetings?q=budget');
 });
+
+describe('town transcript dates', () => {
+  function checkpoint(source: string, completedThrough: string) {
+    const through = '2026-12-27T14:00:00.000Z';
+    const state = { version: 1, completedThrough, pending: { through, ids: [42], next: 0 } };
+    db.prepare('INSERT INTO transcript_sync(source_id,state,updated_at) VALUES (?,?,?)').run(
+      source,
+      JSON.stringify(state),
+      through,
+    );
+  }
+
+  it('shows town-wide dates even for empty searches and ignores later failed or partial checks', async () => {
+    event('old', 'meeting_transcript', 'milton-ma', '2026-12-01');
+    event('latest', 'meeting_transcript', 'milton-ma', '2026-12-08');
+    event('minutes', 'meeting_minutes', 'milton-ma', '2026-12-23');
+    event('other', 'meeting_transcript', 'hull-ma', '2026-12-24');
+    db.exec(`UPDATE sources SET adapter='wordpress-transcripts', last_error='Blocked',
+      last_fetch_at='2026-12-27T15:00:00.000Z' WHERE id='src'`);
+    const syncedThrough = '2026-12-21T02:00:00.000Z';
+    checkpoint('src', syncedThrough);
+    const query = '?town=milton-ma&q=nonexistent';
+    const page = load(await (await app.request('/meetings' + query)).text());
+    expect(page('.transcript-status').text()).toBe(
+      'Latest meeting transcript · Dec 8, 2026 · Synced through Dec 20, 2026',
+    );
+    expect(await (await app.request('/api/v1/events' + query)).json()).toMatchObject({
+      total: 0,
+      transcriptStatus: { latestMeetingAt: '2026-12-08T12:00:00.000Z', syncedThrough },
+    });
+    expect(await (await app.request('/api/v1/events?town=hull-ma')).json()).toMatchObject({
+      transcriptStatus: { latestMeetingAt: '2026-12-24T12:00:00.000Z', syncedThrough: null },
+    });
+  });
+
+  it('reports the common cutoff even before any transcripts arrive and hides unsupported towns', async () => {
+    db.exec(`UPDATE sources SET adapter='wordpress-transcripts';
+      INSERT INTO sources (id,jurisdiction,label,adapter,url,level,agency,channel,priority,tier,confidence)
+      SELECT 'second',jurisdiction,label,adapter,url,level,agency,channel,priority,tier,confidence FROM sources`);
+    checkpoint('src', '2026-12-25T12:00:00.000Z');
+    const status = async () => load(await (await app.request('/')).text())('.transcript-status').text();
+    expect(await status()).toContain('Sync date unavailable');
+    checkpoint('second', '2026-12-22T12:00:00.000Z');
+    expect(await status()).toBe('Latest meeting transcript · None yet · Synced through Dec 22, 2026');
+    db.exec("UPDATE sources SET enabled=0 WHERE id='second'");
+    expect(await status()).toContain('Synced through Dec 25, 2026');
+    expect(await (await app.request('/api/v1/events?town=hull-ma')).json()).toMatchObject({
+      transcriptStatus: null,
+    });
+  });
+});

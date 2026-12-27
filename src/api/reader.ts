@@ -132,6 +132,7 @@ export function readerApi(db: Db, accounts: AccountStore, catalog: Catalog) {
             return {
               rows,
               total: countEvents(db, query),
+              transcriptStatus: null,
               boards: facetCounts(db, 'body', base),
               evidence: Object.fromEntries(
                 searchEvidenceForEvents(
@@ -150,6 +151,7 @@ export function readerApi(db: Db, accounts: AccountStore, catalog: Catalog) {
       nextPage: filters.page * PAGE_SIZE < model.total ? filters.page + 1 : null,
       sampleData: hasSampleData(db, town),
       boards: model.boards,
+      transcriptStatus: model.transcriptStatus,
     };
     return c.json(result);
   });

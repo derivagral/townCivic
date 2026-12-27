@@ -1,3 +1,4 @@
+import type { TranscriptStatus } from '../../packages/api-contracts/src/index.ts';
 import type { EventRow, SearchEvidence } from '../db/repo.ts';
 import { EVENT_TYPE_LABELS } from '../taxonomy.ts';
 import { formatTimestamp, transcriptFromRaw } from '../transcripts.ts';
@@ -14,6 +15,7 @@ export interface MeetingsModel {
   rows: EventRow[];
   total: number;
   boards: Facet[];
+  transcriptStatus: TranscriptStatus | null;
   evidence: Record<string, SearchEvidence>;
   pageSize: number;
   sampleData: boolean;
@@ -22,7 +24,7 @@ export interface MeetingsModel {
 }
 
 export function renderMeetings(model: MeetingsModel): string {
-  const { town, filters } = model;
+  const { town, filters, transcriptStatus } = model;
   const link = (patch: Partial<MeetingFilters> = {}) => {
     const next = { ...filters, ...patch };
     return withTown('/meetings', town, {
@@ -90,6 +92,7 @@ export function renderMeetings(model: MeetingsModel): string {
           <button type="submit">Apply</button>
         </div>
       </form>
+      ${transcriptStatus ? `<p class="count transcript-status">Latest meeting transcript · ${esc(formatDate(transcriptStatus.latestMeetingAt) || 'None yet')} · ${transcriptStatus.syncedThrough ? 'Synced through ' + esc(formatDate(transcriptStatus.syncedThrough)) : 'Sync date unavailable'}</p>` : ''}
       <div class="toolbar"><span class="count"><strong>${model.total.toLocaleString('en-US')}</strong> ${filters.kind === 'transcripts' ? 'transcript' : 'record'}${model.total === 1 ? '' : 's'}${filters.q ? ` matching “${esc(filters.q)}”` : ''} · ${filters.when === 'upcoming' ? 'soonest first' : 'newest first'}</span><a href="${esc(withTown('/matters', town))}">Explore issue timelines →</a></div>
       ${cards || empty}
       ${model.total > model.pageSize || filters.page > 1 ? `<nav class="pager" aria-label="Meeting pages">${filters.page > 1 ? `<a href="${esc(link({ page: filters.page - 1 }))}">← Previous</a>` : ''}<span>Page ${filters.page}</span>${filters.page * model.pageSize < model.total ? `<a href="${esc(link({ page: filters.page + 1 }))}">Next →</a>` : ''}</nav>` : ''}
