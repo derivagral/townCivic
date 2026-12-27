@@ -31,7 +31,7 @@ jobs:
         run: |
           test -f apps/mobile/eas.json || { echo 'Choose a source ref containing apps/mobile.'; exit 1; }
           echo "MOBILE_SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
