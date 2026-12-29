@@ -5,7 +5,7 @@
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@towncivic/api-contracts": "*",
-    "expo": "~57.0.26",
+    "expo": "~58.1.5",
     "expo-constants": "~57.0.20",
     "expo-dev-client": "~57.0.19",
     "expo-linking": "~57.0.11",
